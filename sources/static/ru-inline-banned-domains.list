@@ -1,13 +1,16 @@
 # Static source: edit here; GitHub Actions rebuilds the MRS.
 +.7tv.app
 +.7tv.io
++.a2bhy9nr7jkgaj-ats.iot.eu-central-1.amazonaws.com
 +.acrpoker.eu
 +.adam-audio.com
 +.addlive.io
 +.alador.space
 +.aliyuncs.com
 +.am1.lt
++.analytics.oceanengine.com
 +.api.alador.space
++.api.anthbot.com
 +.api.ios-kp.store
 +.api.kino.pub
 +.api.srvkp.com
@@ -50,6 +53,7 @@
 +.dotabuff.com
 +.drako.games
 +.drako.ru
++.dreame.tech
 +.e-sangsin.com
 +.echo.msk.ru
 +.elevenlabs.io
@@ -59,6 +63,7 @@
 +.fal.ai
 +.fast.io
 +.feelinsonice.com
++.firebaselogging-pa.googleapis.com
 +.firstlook.gg
 +.flexcdn.cloud
 +.flowmusic.app
@@ -67,6 +72,7 @@
 +.gg.deals
 +.github.com
 +.githubusercontent.com
++.graph.facebook.com
 +.gravatar.com
 +.gw2skills.net
 +.habr.com
@@ -104,6 +110,7 @@
 +.kpsrv.com
 +.kpstv.net
 +.kryptomate.com
++.lf-event-manager.oceanengine.com
 +.lib.social
 +.lolz.live
 +.lovable.dev
@@ -159,6 +166,7 @@
 +.refero.design
 +.reolink.com
 +.roughcountry.com
++.s3.dualstack.eu-central-1.amazonaws.com
 +.sabologistics.com
 +.sc-cdn.net
 +.sc-corp.net
