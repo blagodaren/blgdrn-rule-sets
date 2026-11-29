@@ -47,6 +47,19 @@ def load_manifest(root):
             raise ValueError(f"Unsupported behavior/format: {output}")
         if not output.endswith("." + format_):
             raise ValueError(f"Output extension differs from format: {output}")
+        if "exclude_domain_suffixes" in entry:
+            exclusions = entry["exclude_domain_suffixes"]
+            if (entry["mode"], behavior, format_) != ("mirror", "domain", "mrs"):
+                raise ValueError(f"Domain exclusions require a mirrored domain MRS: {output}")
+            if (not isinstance(exclusions, list) or not exclusions
+                    or any(not isinstance(value, str) or not value
+                           or value != value.lower() or value.startswith(".")
+                           or value.endswith(".") or "*" in value or "+" in value
+                           for value in exclusions)
+                    or len(set(exclusions)) != len(exclusions)):
+                raise ValueError(f"Invalid domain exclusion list: {output}")
+            for value in exclusions:
+                check_domain(value)
         if "legacy_literal_domains" in entry:
             literals = entry["legacy_literal_domains"]
             if (entry["mode"], behavior, format_) != ("static", "domain", "mrs"):
@@ -161,7 +174,32 @@ def validate_output(entry, path, mihomo, scratch):
         return validate_yaml(path)
     decoded = scratch / (path.name + ".decoded.list")
     convert(mihomo, entry["behavior"], "mrs", path, decoded)
-    return len(text_rules(decoded, entry["behavior"], entry.get("legacy_literal_domains", ())))
+    values = text_rules(decoded, entry["behavior"], entry.get("legacy_literal_domains", ()))
+    if exclude_domain_rules(values, entry.get("exclude_domain_suffixes", ())) != values:
+        raise ValueError(f"Output contains excluded domains; run build: {entry['output']}")
+    return len(values)
+
+
+def exclude_domain_rules(values, suffixes):
+    """Remove only entries wholly inside an excluded domain subtree."""
+    if not suffixes:
+        return values
+    def excluded(value):
+        name = value.removeprefix("+.").removeprefix(".").removesuffix(".").lower()
+        return any(name == suffix or name.endswith("." + suffix) for suffix in suffixes)
+    return [value for value in values if not excluded(value)]
+
+
+def apply_domain_exclusions(entry, path, mihomo, scratch):
+    decoded = scratch / (path.name + ".unfiltered.list")
+    convert(mihomo, "domain", "mrs", path, decoded)
+    values = text_rules(decoded, "domain")
+    filtered = exclude_domain_rules(values, entry["exclude_domain_suffixes"])
+    if not filtered:
+        raise ValueError(f"Domain exclusions would empty output: {entry['output']}")
+    if filtered != values:
+        decoded.write_text("\n".join(filtered) + "\n", encoding="utf-8")
+        convert(mihomo, "domain", "text", decoded, path)
 
 
 class UpstreamRedirectHandler(urllib.request.HTTPRedirectHandler):
@@ -243,6 +281,14 @@ def build(root, mihomo, refresh=False):
             for entry, target, future in downloads:
                 future.result()
                 pending[entry["output"]] = target
+        for index, entry in enumerate(entries):
+            if not entry.get("exclude_domain_suffixes"):
+                continue
+            if entry["output"] not in pending:
+                target = stage / f"{index}-{Path(entry['output']).name}"
+                shutil.copyfile(safe_path(root, entry["output"], "ruleset"), target)
+                pending[entry["output"]] = target
+            apply_domain_exclusions(entry, pending[entry["output"]], mihomo, stage)
         for entry in entries:
             path = pending.get(entry["output"], root / entry["output"])
             count = validate_output(entry, path, mihomo, stage)

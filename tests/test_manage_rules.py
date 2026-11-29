@@ -40,6 +40,15 @@ class BuildSafetyTests(unittest.TestCase):
         return {"output": "ruleset/remote.yaml", "behavior": "classical", "format": "yaml",
                 "mode": "mirror", "url": "https://example.com/remote.yaml"}
 
+    def domain_mirror(self):
+        return {"output": "ruleset/remote.mrs", "behavior": "domain", "format": "mrs",
+                "mode": "mirror", "url": "https://example.com/remote.mrs",
+                "exclude_domain_suffixes": ["mangalib.me"]}
+
+    @staticmethod
+    def copy_converter(mihomo, behavior, format_, source, destination):
+        destination.write_bytes(source.read_bytes())
+
     def write(self, path, text):
         (self.root / path).write_text(text, encoding="utf-8")
 
@@ -77,6 +86,75 @@ class BuildSafetyTests(unittest.TestCase):
         with patch.object(rules, "download", side_effect=AssertionError("network access")) as download:
             rules.build(self.root, Path("unused"), refresh=True)
             download.assert_not_called()
+
+    def test_domain_exclusions_remove_only_the_requested_subtree(self):
+        removed = ["mangalib.me", "+.mangalib.me", ".mangalib.me",
+                   "api.mangalib.me", "+.api.mangalib.me", "*.mangalib.me",
+                   "+.Crops.MangaLib.me."]
+        retained = ["+.example.org", "+.me", "*.me", "+.notmangalib.me",
+                    "+.mangalib.me.example.org", "+.mangalib.org"]
+        filtered = rules.exclude_domain_rules(removed + retained, ["mangalib.me"])
+        self.assertEqual(filtered, retained)
+        self.assertEqual(rules.exclude_domain_rules(filtered, ["mangalib.me"]), retained)
+
+    def test_domain_exclusions_require_mirrored_domain_mrs_and_plain_suffixes(self):
+        for entry in (self.static(), self.mirror()):
+            entry["exclude_domain_suffixes"] = ["mangalib.me"]
+            self.setup_manifest([entry])
+            with self.assertRaisesRegex(ValueError, "require a mirrored domain MRS"):
+                rules.load_manifest(self.root)
+        for value in ([], "mangalib.me", [None], [""], ["+.mangalib.me"],
+                      [".mangalib.me"], ["*.mangalib.me"], ["https://mangalib.me"],
+                      ["mangalib.me "], ["mangalib.me."], ["MangaLib.me"],
+                      ["mangalib.me", "mangalib.me"]):
+            with self.subTest(value=value):
+                entry = self.domain_mirror()
+                entry["exclude_domain_suffixes"] = value
+                self.setup_manifest([entry])
+                with self.assertRaises(ValueError):
+                    rules.load_manifest(self.root)
+
+    def test_domain_exclusions_apply_offline_and_after_each_refresh(self):
+        entry = self.domain_mirror()
+        self.setup_manifest([entry])
+        unfiltered = "+.mangalib.me\napi.mangalib.me\n+.example.org\n"
+        expected = "+.example.org\n"
+        self.write(entry["output"], unfiltered)
+        def refresh_download(url, target):
+            target.write_text(unfiltered, encoding="utf-8")
+        with patch.object(rules, "convert", side_effect=self.copy_converter):
+            with patch.object(rules, "download", side_effect=AssertionError("network access")):
+                rules.build(self.root, Path("unused"))
+                self.assertEqual((self.root / entry["output"]).read_text(), expected)
+                rules.build(self.root, Path("unused"))
+                self.assertEqual((self.root / entry["output"]).read_text(), expected)
+            with patch.object(rules, "download", side_effect=refresh_download) as download:
+                rules.build(self.root, Path("unused"), refresh=True)
+                download.assert_called_once()
+                self.assertEqual((self.root / entry["output"]).read_text(), expected)
+            rules.validate(self.root, Path("unused"))
+
+    def test_validation_rejects_unapplied_domain_exclusions(self):
+        entry = self.domain_mirror()
+        self.setup_manifest([entry])
+        self.write(entry["output"], "+.mangalib.me\n+.example.org\n")
+        with patch.object(rules, "convert", side_effect=self.copy_converter):
+            with self.assertRaisesRegex(ValueError, "contains excluded domains"):
+                rules.validate(self.root, Path("unused"))
+
+    def test_empty_exclusion_result_preserves_all_existing_outputs(self):
+        local, remote = self.static(), self.domain_mirror()
+        self.setup_manifest([local, remote])
+        self.write(local["source"], "payload:\n  - DOMAIN,new.example\n")
+        original_local = "payload:\n  - DOMAIN,old.example\n"
+        original_remote = "+.mangalib.me\n"
+        self.write(local["output"], original_local)
+        self.write(remote["output"], original_remote)
+        with patch.object(rules, "convert", side_effect=self.copy_converter):
+            with self.assertRaisesRegex(ValueError, "would empty output"):
+                rules.build(self.root, Path("unused"))
+        self.assertEqual((self.root / local["output"]).read_text(), original_local)
+        self.assertEqual((self.root / remote["output"]).read_text(), original_remote)
 
     def test_retired_upstream_is_rejected_in_manifest(self):
         entry = self.mirror()

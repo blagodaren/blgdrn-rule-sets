@@ -328,6 +328,7 @@
       "behavior": "domain",
       "format": "mrs",
       "mode": "mirror",
+      "exclude_domain_suffixes": ["mangalib.me"],
       "url": "https://cdn.jsdelivr.net/gh/hydraponique/roscomvpn-geosite/release/mihomo/category-ru.mrs"
     },
     {
